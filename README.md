@@ -59,7 +59,8 @@
 | 電話番号 | 携帯・IP 電話は11桁、固定電話・フリーダイヤルはハイフン区切りで合計10桁 | 要注意 |
 | 郵便番号 | 3桁-4桁（長い数字の並びの一部は除く） | 要注意 |
 | メールアドレス | 書式 | 要注意 |
-| 身分証の番号 | パスポート番号の書式（英字2文字 + 数字7桁）。いま見つけられるのはパスポート番号だけ | 要注意 |
+| 身分証の番号 | マイナンバー・運転免許証の12桁でチェック数字が通り、同じ写真に「個人番号」「運転免許」などのラベル語がある | 危険 |
+| 身分証の番号（番号だけ） | チェック数字が通る12桁だがラベル語が無い。または、パスポート番号の書式（英字2文字 + 数字7桁） | 要注意 |
 | 顔の写り込み | 小さく、端にあるか横を向いている顔（実機のみ） | 要注意 |
 
 検出した文字を表示するときはマスクします（`**** **** **** 4242`）。記録には種類・危険度・位置だけを保存し、本文は残しません。
@@ -141,7 +142,7 @@ graph TD
 xcodebuild build -project PhotoDock/PhotoDock.xcodeproj -scheme PhotoDock \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2'
 
-# テスト（単体テスト 305 件 + UI テスト 2 件）
+# テスト（単体テスト 319 件 + UI テスト 2 件）
 xcodebuild test  -project PhotoDock/PhotoDock.xcodeproj -scheme PhotoDock \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2'
 ```

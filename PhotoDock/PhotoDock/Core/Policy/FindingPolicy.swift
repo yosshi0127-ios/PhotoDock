@@ -20,21 +20,26 @@ struct FindingPolicy: Sendable {
     /// 確度が閾値未満の行は使わず、1行につき最大1件の所見を作る。
     /// 顔は「写り込みらしい」ものだけを所見にする（撮りたかった人の顔は所見にしない）。
     func findings(in texts: [RecognizedText], faces: [DetectedFace] = []) -> [Finding] {
-        let fromTexts = texts
+        // 判定とマスクは同じ正規化済みの行を見る（全角のメールアドレスを
+        // 判定では拾えたのにマスクでは見つけられない、という食い違いを作らない）
+        let lines = texts
             .filter { $0.confidence >= rules.minimumConfidence }
-            .compactMap { recognized -> Finding? in
-                // 判定とマスクは同じ正規化済みの行を見る（全角のメールアドレスを
-                // 判定では拾えたのにマスクでは見つけられない、という食い違いを作らない）
-                let line = recognized.text.normalizedForMatching()
-                guard let match = classify(normalized: line) else { return nil }
+            .map { (recognized: $0, line: $0.text.normalizedForMatching()) }
 
-                return Finding(
-                    kind: match.kind,
-                    severity: match.severity,
-                    region: recognized.region,
-                    maskedText: masked(line, as: match.kind)
-                )
-            }
+        // 身分証のラベル語は、番号と別の行に印刷されている（「個人番号」の下に番号）。
+        // 写真全体で探して、番号の行の判定に渡す
+        let labelled = labelledIdentityDocuments(in: lines.map(\.line))
+
+        let fromTexts = lines.compactMap { recognized, line -> Finding? in
+            guard let match = classify(normalized: line, labelled: labelled) else { return nil }
+
+            return Finding(
+                kind: match.kind,
+                severity: match.severity,
+                region: recognized.region,
+                maskedText: masked(line, as: match.kind, labelled: labelled)
+            )
+        }
 
         let fromFaces = faces
             .filter(isBystander)
@@ -85,16 +90,28 @@ struct FindingPolicy: Sendable {
     ///
     /// 入口で全角の英数記号とハイフンの異体を半角に寄せる（`normalizedForMatching`）。
     /// 以降の判定は半角の数字と `-` だけを相手にする。
+    ///
+    /// 1行だけを見るので、身分証のラベル語は同じ行にあるものしか使えない
+    /// （写真全体のラベル語を使うのは `findings(in:faces:)`）。
     func classify(_ text: String) -> (kind: FindingKind, severity: Severity)? {
-        classify(normalized: text.normalizedForMatching())
+        let line = text.normalizedForMatching()
+
+        return classify(normalized: line, labelled: labelledIdentityDocuments(in: [line]))
     }
 
-    private func classify(normalized text: String) -> (kind: FindingKind, severity: Severity)? {
+    private func classify(
+        normalized text: String,
+        labelled: Set<IdentityNumberFormat.Document>
+    ) -> (kind: FindingKind, severity: Severity)? {
         if let severity = cardNumberSeverity(in: text) { return (.cardNumber, severity) }
         // 値の書式はラベルより確実なので先に試す
         if hasCredentialValue(text) { return (.credential, .danger) }
         if let severity = credentialLabelSeverity(in: text) { return (.credential, severity) }
-        if identityDocumentNumberRange(in: text) != nil { return (.identityDocumentNumber, .caution) }
+        if let match = identityNumberMatch(in: text, labelled: labelled) {
+            return (.identityDocumentNumber, match.severity)
+        }
+        // パスポート番号は書式の一致だけなので断定しない
+        if passportNumberRange(in: text) != nil { return (.identityDocumentNumber, .caution) }
         if text.contains(emailPattern) { return (.email, .caution) }
         if hasAddress(text) { return (.address, .caution) }
         if phoneNumberRange(in: text) != nil { return (.phoneNumber, .caution) }
@@ -146,7 +163,7 @@ struct FindingPolicy: Sendable {
     }
 
     /// 区切られずに並んだ数字のかたまり。`offsets` は各数字が行の何文字目にあるか
-    private struct DigitGroup {
+    struct DigitGroup {
         var digits = ""
         var offsets: [Int] = []
     }
@@ -156,7 +173,7 @@ struct FindingPolicy: Sendable {
     /// かたまり同士をつなぐのは空白とハイフンだけ（合わせて3文字まで。` - ` を許すため）。
     /// それ以外の文字や長い空きを挟んだ数字は別のまとまりにする
     /// （Vision は `4111 1111 1111 1111` と区切り込みで返す — 実測済み）
-    private func digitClusters(in text: String) -> [[DigitGroup]] {
+    func digitClusters(in text: String) -> [[DigitGroup]] {
         var clusters: [[DigitGroup]] = []
         var groups: [DigitGroup] = []
         var group = DigitGroup()
@@ -430,7 +447,7 @@ struct FindingPolicy: Sendable {
     }
 
     /// パスポート番号の書式（英字2 + 数字7）の範囲
-    private func identityDocumentNumberRange(in text: String) -> Range<String.Index>? {
+    private func passportNumberRange(in text: String) -> Range<String.Index>? {
         text.firstMatch(of: /\b[A-Z]{2}[0-9]{7}\b/)?.range
     }
 
@@ -448,6 +465,15 @@ struct FindingPolicy: Sendable {
 
     /// 表示用のマスク。何が写っているかは伝えるが、本文は復元できない形にする。
     func masked(_ text: String, as kind: FindingKind) -> String {
+        masked(text, as: kind, labelled: labelledIdentityDocuments(in: [text.normalizedForMatching()]))
+    }
+
+    /// `labelled` は判定に使ったものと同じ値を渡す（判定とマスクで見つける番号を揃えるため）
+    private func masked(
+        _ text: String,
+        as kind: FindingKind,
+        labelled: Set<IdentityNumberFormat.Document>
+    ) -> String {
         switch kind {
         case .credential:
             maskedCredential(text)
@@ -461,7 +487,11 @@ struct FindingPolicy: Sendable {
         case .cardNumber:
             maskedCardNumber(text)
         case .identityDocumentNumber:
-            maskedDigits(text, keepingTailOf: identityDocumentNumberRange(in: text))
+            if let match = identityNumberMatch(in: text, labelled: labelled) {
+                maskedDigits(text, keeping: Set(match.digitOffsets.suffix(rules.maskedTrailingDigits)))
+            } else {
+                maskedDigits(text, keepingTailOf: passportNumberRange(in: text))
+            }
         case .phoneNumber:
             maskedDigits(text, keepingTailOf: phoneNumberRange(in: text))
         case .bystanderFace:

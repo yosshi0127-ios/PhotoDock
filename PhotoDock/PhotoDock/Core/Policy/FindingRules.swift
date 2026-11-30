@@ -11,7 +11,7 @@ struct FindingRules: Sendable {
     /// スキャン済み記録はこの版を含む「世代」を持ち、版が変わると診断し直される
     /// （`ScanRecordPolicy.generation`）。上げ忘れると、古いルールで付けた判定が記録に残り続ける。
     /// 上げ忘れは `FindingRulesVersionTests` が判定結果の変化として検出する
-    static let version = 1
+    static let version = 2
 
     /// この確度未満の読み取りは判定に使わない。
     ///
@@ -57,6 +57,10 @@ struct FindingRules: Sendable {
     /// 番号帯がどのブランドにも合わないとき、この区切り方で書かれていて Luhn が通れば「要注意」。
     /// 表に無いブランドのカードを見逃さないための受け皿（書式の一致だけなので断定しない）
     let unbrandedCardGrouping: [Int]
+
+    /// マイナンバーと運転免許証の番号の形とラベル語。
+    /// 番号が合い、同じ写真にラベル語があれば「危険」。番号だけなら「要注意」
+    let identityNumberFormats: [IdentityNumberFormat]
 
     /// ハイフン区切りの固定電話・フリーダイヤルの桁数（先頭の 0 を含む）。
     /// 市外局番の長さによらず合計は10桁（`03-1234-5678` / `0426-12-3456` / `0120-123-456`）
@@ -107,6 +111,23 @@ struct FindingRules: Sendable {
             CardNumberFormat(prefixes: [62...62], lengths: [16, 17, 18, 19])                  // 銀聯
         ],
         unbrandedCardGrouping: [4, 4, 4, 4],
+        identityNumberFormats: [
+            IdentityNumberFormat(
+                document: .individualNumber,
+                groupings: [[12], [4, 4, 4]],
+                leadingCodes: nil,
+                labels: ["個人番号", "マイナンバー"]
+            ),
+            IdentityNumberFormat(
+                document: .driversLicense,
+                groupings: [[12]],
+                // 公安委員会の番号。10〜14 北海道、20〜25 東北、30 東京、40〜49 関東甲信越・静岡、
+                // 50〜55 中部、60〜65 近畿、70〜74 中国、80〜83 四国、90〜97 九州・沖縄
+                leadingCodes: Set([10...14, 20...25, 30...30, 40...49, 50...55, 60...65, 70...74, 80...83, 90...97]
+                    .flatMap { $0 }),
+                labels: ["運転免許", "公安委員会"]
+            )
+        ],
         landlinePhoneDigits: 10,
         maskedTrailingDigits: 4,
         bystanderFaceMaxArea: 0.02,

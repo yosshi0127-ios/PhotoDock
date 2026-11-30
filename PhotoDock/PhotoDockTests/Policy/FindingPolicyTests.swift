@@ -547,6 +547,103 @@ struct FindingPolicyTests {
         #expect(match?.severity == .caution)
     }
 
+    // MARK: - マイナンバー・運転免許証（チェック数字 + ラベル語）
+
+    @Test("チェック数字が通る12桁は、番号だけなら要注意", arguments: [
+        "1234 5678 9018",        // マイナンバー。カードの印刷どおり4桁ずつ
+        "123456789018",          // マイナンバー。続けて書いたもの
+        "第309912345660号"        // 運転免許証
+    ])
+    func identityNumberAloneIsCaution(_ text: String) {
+        let match = sut.classify(text)
+
+        #expect(match?.kind == .identityDocumentNumber)
+        // チェック数字は10個に1個が偶然通る。伝票番号かもしれないので断定しない
+        #expect(match?.severity == .caution)
+    }
+
+    @Test("同じ行にラベル語があれば危険", arguments: [
+        "個人番号 1234 5678 9018",
+        "個人 番号 123456789018",          // OCR が語の途中に空白を入れる
+        "マイナンバー：1234-5678-9018",    // ラベル語があればハイフン区切りも拾う
+        "個人番号 12345678 9018",          // Vision が区切りの空白を1つ落とした読み（実測）
+        "運転免許証 第309912345660号"
+    ])
+    func labelledIdentityNumberIsDanger(_ text: String) {
+        let match = sut.classify(text)
+
+        #expect(match?.kind == .identityDocumentNumber)
+        #expect(match?.severity == .danger)
+    }
+
+    @Test("チェック数字が合わない12桁は身分証の番号にしない", arguments: [
+        "1234 5678 9012",
+        "個人番号 1234 5678 9012",
+        "第309912345680号"
+    ])
+    func identityNumberWithWrongCheckDigit(_ text: String) {
+        #expect(kind(of: text) != .identityDocumentNumber)
+    }
+
+    @Test("ラベル語が無いとき、書き方の違う区切り・ハイフン区切り・ほかの数字と並んだ番号は拾わない", arguments: [
+        "12345678 9018",               // マイナンバーの書き方（4桁ずつ）ではない
+        "1234-5678-9018",              // 宅配伝票の書き方
+        "伝票 1234 5678 9018 22",       // 長い通し番号の一部かもしれない
+        "0000 0000 0000"               // 入力欄の見本
+    ])
+    func unlabelledIdentityNumberNeedsCleanShape(_ text: String) {
+        #expect(kind(of: text) != .identityDocumentNumber)
+    }
+
+    @Test("免許証は先頭2桁が公安委員会の番号でなければ拾わない")
+    func driversLicenseNeedsAuthorityCode() {
+        // 31 は割り当てが無い。11桁目のチェック数字は合わせてある（和 134、余り 9、11 - 9 = 2）
+        #expect(kind(of: "第319912345620号") != .identityDocumentNumber)
+    }
+
+    @Test("ラベル語は別の行にあってもよい（写真全体で探す）")
+    func labelOnAnotherLineEscalates() {
+        let individual = sut.findings(in: [
+            RecognizedText(text: "個人番号", confidence: 1, region: .test),
+            RecognizedText(text: "1234 5678 9018", confidence: 1, region: .test)
+        ])
+        let license = sut.findings(in: [
+            RecognizedText(text: "運転免許証", confidence: 1, region: .test),
+            RecognizedText(text: "第 309912345660 号", confidence: 1, region: .test)
+        ])
+
+        #expect(individual.map(\.severity) == [.danger])
+        #expect(individual.first?.maskedText == "**** **** 9018")
+        #expect(license.map(\.severity) == [.danger])
+        #expect(license.first?.maskedText == "第 ********5660 号")
+    }
+
+    @Test("別の身分証のラベル語では危険にしない")
+    func labelOfAnotherDocumentDoesNotEscalate() {
+        let findings = sut.findings(in: [
+            RecognizedText(text: "運転免許証", confidence: 1, region: .test),
+            RecognizedText(text: "1234 5678 9018", confidence: 1, region: .test)
+        ])
+
+        #expect(findings.map(\.severity) == [.caution])
+    }
+
+    @Test("ラベル語があれば、ほかの数字と並んでいても番号を拾い、番号の末尾だけを残す")
+    func labelledIdentityNumberBesideOtherDigits() {
+        let findings = sut.findings(in: [
+            RecognizedText(text: "個人番号", confidence: 1, region: .test),
+            RecognizedText(text: "1234 5678 9018 2026", confidence: 1, region: .test)
+        ])
+
+        #expect(findings.map(\.severity) == [.danger])
+        #expect(findings.first?.maskedText == "**** **** 9018 ****")
+    }
+
+    @Test("全角で書かれた番号も拾う")
+    func fullWidthIdentityNumber() {
+        #expect(kind(of: "１２３４　５６７８　９０１８") == .identityDocumentNumber)
+    }
+
     // MARK: - 入口の正規化（全角・ハイフンの異体）
 
     /// 日本語の文書では数字が全角で書かれ、ハイフンには見た目の同じ別の文字が使われる
@@ -724,7 +821,9 @@ struct FindingPolicyTests {
         ("AB1234567", "AB***4567"),
         ("AB1234567 2030-01-15", "AB***4567 ****-**-**"),
         ("旅券番号 AB1234567 発行 2020年1月15日", "旅券番号 AB***4567 発行 ****年*月**日"),
-        ("2030-01-15 AB1234567", "****-**-** AB***4567")
+        ("2030-01-15 AB1234567", "****-**-** AB***4567"),
+        ("個人番号 1234 5678 9018", "個人番号 **** **** 9018"),
+        ("第309912345660号", "第********5660号")
     ])
     func maskedIdentityDocumentNumberKeepsNumberTail(_ input: String, _ expected: String) {
         #expect(sut.masked(input, as: .identityDocumentNumber) == expected)
@@ -904,6 +1003,7 @@ struct FindingPolicyTests {
                 cardNumberDigits: FindingRules.standard.cardNumberDigits,
                 cardNumberFormats: FindingRules.standard.cardNumberFormats,
                 unbrandedCardGrouping: FindingRules.standard.unbrandedCardGrouping,
+                identityNumberFormats: FindingRules.standard.identityNumberFormats,
                 landlinePhoneDigits: FindingRules.standard.landlinePhoneDigits,
                 maskedTrailingDigits: FindingRules.standard.maskedTrailingDigits,
                 bystanderFaceMaxArea: FindingRules.standard.bystanderFaceMaxArea,
