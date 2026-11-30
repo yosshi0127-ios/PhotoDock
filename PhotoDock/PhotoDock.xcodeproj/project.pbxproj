@@ -423,6 +423,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PhotoDock/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "写真ドック";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "カメラロール全体を診断して、見られたら困る写真を洗い出します。写真は端末内でのみ処理し、外部に送信しません。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -457,6 +458,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PhotoDock/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "写真ドック";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "カメラロール全体を診断して、見られたら困る写真を洗い出します。写真は端末内でのみ処理し、外部に送信しません。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
