@@ -13,7 +13,7 @@ import SwiftUI
 struct FullScanView: View {
     let assets: [AssetMetadata]
     let quality: ScanQuality
-    /// 「iCloud の写真も診断する」の設定値。回線の判定は UseCase が行う
+    /// iCloud の写真も取り寄せて診断するか（診断を始めるときの選択）。回線の判定は UseCase が行う
     let allowsDownload: Bool
     /// 実際に診断する見込みの枚数（記録の再利用と、iCloud にあって取れない写真を除く）。残り時間の見積もりに使う
     let expectedToDiagnose: Int

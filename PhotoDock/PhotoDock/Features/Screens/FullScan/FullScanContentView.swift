@@ -108,7 +108,6 @@ struct FullScanContentView: View {
         case let .scanning(report):
             ScanProgressCard(completed: report.total, total: total, remainingSeconds: remainingSeconds)
             ReportTable(items: report.items, pendingLabel: "確認中", onSelect: onSelect)
-            notice("アプリは開いたままに")
 
         case let .interrupted(report):
             ScanProgressCard(completed: report.total, total: total)

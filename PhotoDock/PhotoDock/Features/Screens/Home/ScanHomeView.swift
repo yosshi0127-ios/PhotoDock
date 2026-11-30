@@ -36,14 +36,17 @@ struct ScanHomeView: View {
                 }
             }
             .sheet(isPresented: $state.isCloudConfirmPresented, onDismiss: { cloudConfirmDidDismiss() }, content: {
-                if let estimate = state.cloudEstimate {
-                    CloudScanConfirmView(
-                        estimate: estimate,
-                        isOffWiFi: state.isOffWiFi,
-                        onStart: { confirmCloudScan() },
-                        onCancel: { cancelCloudScan() }
-                    )
-                }
+                CloudScanConfirmView(
+                    estimate: state.cloudEstimate,
+                    megabytesPerPhoto: state.cloudMegabytesPerPhoto,
+                    network: state.network,
+                    isBlocked: state.isCloudDownloadBlocked,
+                    offersLocalScan: state.cloudConfirmOffersLocalScan,
+                    onStart: { confirmCloudScan() },
+                    onLocalScan: { scanLocalOnly() },
+                    onCancel: { cancelCloudScan() }
+                )
+                .task { await state.checkNetwork() }
             })
             // 表示されるたびに読み直す（診断から戻ったときに結果票を更新するため）。
             // 読むだけなので、途中で打ち切られても前の表示が残るだけ
@@ -92,6 +95,10 @@ struct ScanHomeView: View {
 
     private func confirmCloudScan() {
         Task { await state.confirmCloudScan() }
+    }
+
+    private func scanLocalOnly() {
+        state.scanLocalOnly()
     }
 
     private func cancelCloudScan() {

@@ -50,7 +50,7 @@ struct ScanHomeStateTests {
         #expect(!state.isScanPresented)
     }
 
-    @Test("初回の案内のボタンで初めてアクセスを聞き、許可されたらそのまま診断に進む")
+    @Test("初回の案内のボタンで初めてアクセスを聞き、許可されたら iCloud の確認を出す")
     func allowAccessStartsScan() async {
         let assets: [AssetMetadata] = [.stub(id: "a"), .stub(id: "b")]
         let library = SpyPhotoLibraryService(access: .full, assets: assets)
@@ -59,7 +59,11 @@ struct ScanHomeStateTests {
         await state.allowAccessAndStartScan()
 
         #expect(await library.requestAccessCallCount == 1)
-        #expect(state.isScanPresented)
+        // 初回は iCloud にしかない写真の枚数が分からないので、見積もり無しで聞く
+        #expect(state.isCloudConfirmPresented)
+        #expect(state.cloudConfirmOffersLocalScan)
+        #expect(state.cloudEstimate == nil)
+        #expect(!state.isScanPresented)
         #expect(state.phase == .loaded(.ready(
             ScanHomeContent(access: .full, assets: assets, report: nil, flagged: [], newPhotoCount: 2)
         )))
@@ -236,7 +240,7 @@ struct ScanHomeStateTests {
         #expect(await network.callCount == 0)
     }
 
-    @Test("Wi-Fi なら、確認の画面を閉じ、閉じ終わってから取り寄せる診断に進む")
+    @Test("「iCloud も診断」で確認の画面を閉じ、閉じ終わってから取り寄せる診断に進む")
     func confirmCloudScanStartsAfterDismiss() async {
         let state = makeCloudState(network: SpyNetworkStatusService(unmetered: true))
         await state.load()
@@ -253,19 +257,101 @@ struct ScanHomeStateTests {
         #expect(state.expectedToDiagnose == 2)
     }
 
+    /// Wi-Fi はすすめるだけ。モバイル回線でも止めない
+    @Test("Wi-Fi でなくても、その旨を出すだけで、始められる")
+    func confirmCloudScanStartsOffWiFi() async {
+        let state = makeCloudState(network: SpyNetworkStatusService(condition: .metered))
+        await state.load()
+        state.askCloudScan()
+
+        await state.checkNetwork()
+        #expect(state.network == .metered)
+        #expect(!state.isCloudDownloadBlocked)
+
+        await state.confirmCloudScan()
+        state.cloudConfirmDidDismiss()
+
+        #expect(state.isScanPresented)
+        #expect(state.scanAllowsDownload)
+    }
+
     /// 始めてから黙って取り寄せないまま終わると、理由が分からない
-    @Test("Wi-Fi でなければ、始めずに、その旨を出す")
-    func confirmCloudScanStopsOffWiFi() async {
-        let state = makeCloudState(network: SpyNetworkStatusService(unmetered: false))
+    @Test("低データモードか未接続なら、始めずに、その旨を出す", arguments: [
+        NetworkCondition.constrained, .offline
+    ])
+    func confirmCloudScanStopsWhenBlocked(_ condition: NetworkCondition) async {
+        let state = makeCloudState(network: SpyNetworkStatusService(condition: condition))
         await state.load()
         state.askCloudScan()
 
         await state.confirmCloudScan()
         state.cloudConfirmDidDismiss()
 
-        #expect(state.isOffWiFi)
+        #expect(state.network == condition)
+        #expect(state.isCloudDownloadBlocked)
         #expect(state.isCloudConfirmPresented)
         #expect(!state.isScanPresented)
+        #expect(!state.scanAllowsDownload)
+    }
+
+    // MARK: - 診断を始めるときに聞く
+
+    @Test("iCloud に未診断の写真があれば、診断を始める前に聞く。「端末の写真だけ」なら取り寄せない")
+    func startScanAsksAndLocalOnlyDoesNotDownload() async {
+        let network = SpyNetworkStatusService(unmetered: true)
+        let state = makeCloudState(network: network)
+        await state.load()
+
+        state.startScan()
+        #expect(state.isCloudConfirmPresented)
+        #expect(state.cloudConfirmOffersLocalScan)
+        #expect(!state.isScanPresented)
+
+        state.scanLocalOnly()
+        #expect(!state.isCloudConfirmPresented)
+        #expect(!state.isScanPresented)   // 閉じ終わるまでは進まない
+
+        state.cloudConfirmDidDismiss()
+        #expect(state.isScanPresented)
+        #expect(!state.scanAllowsDownload)
+    }
+
+    @Test("診断を始める前に聞かれて「iCloud も診断」なら、取り寄せる診断に進む")
+    func startScanAsksAndCloudDownloads() async {
+        let state = makeCloudState(network: SpyNetworkStatusService(unmetered: true))
+        await state.load()
+        state.startScan()
+
+        await state.confirmCloudScan()
+        state.cloudConfirmDidDismiss()
+
+        #expect(state.isScanPresented)
+        #expect(state.scanAllowsDownload)
+    }
+
+    @Test("結果票の「iCloud も診断」から出した確認には、「端末の写真だけ」を出さない")
+    func askCloudScanDoesNotOfferLocalScan() async {
+        let state = makeCloudState(network: SpyNetworkStatusService(unmetered: true))
+        await state.load()
+
+        state.askCloudScan()
+
+        #expect(!state.cloudConfirmOffersLocalScan)
+    }
+
+    /// 新しい写真も iCloud の未診断も無いと分かっていれば、聞いても選ぶものが無い
+    @Test("新しい写真も iCloud の未診断も無い再診断では、聞かずに始める")
+    func startScanDoesNotAskWhenNothingToFetch() async {
+        let state = makeState(
+            library: SpyPhotoLibraryService(access: .full, assets: [.stub(id: "local")]),
+            records: SpyScanRecordRepository(records: [record("local", [])])
+        )
+        await state.load()
+
+        state.startScan()
+
+        #expect(!state.isCloudConfirmPresented)
+        #expect(state.isScanPresented)
         #expect(!state.scanAllowsDownload)
     }
 
@@ -293,6 +379,8 @@ struct ScanHomeStateTests {
 
         state.isScanPresented = false
         state.startScan()
+        state.scanLocalOnly()
+        state.cloudConfirmDidDismiss()
 
         #expect(state.isScanPresented)
         #expect(!state.scanAllowsDownload)
