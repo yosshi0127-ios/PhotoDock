@@ -20,6 +20,26 @@ struct CloudDownloadPolicy: Sendable {
         self.secondsPerPhoto = secondsPerPhoto
     }
 
+    /// その回線で取り寄せてよいか。
+    ///
+    /// モバイル回線でも止めない（Wi-Fi はすすめるだけ。2026-11-30 決定）。
+    /// 低データモードは、ユーザーが OS の設定で明示的に通信を絞っているので取り寄せない
+    func allowsDownload(on condition: NetworkCondition) -> Bool {
+        switch condition {
+        case .unmetered, .metered: true
+        case .constrained, .offline: false
+        }
+    }
+
+    /// 診断を始める前に「iCloud の写真も診断しますか」と聞くか。
+    ///
+    /// iCloud にしかない写真の枚数は、一度診断して初めて分かる。分からないうち（初回・新しい写真がある）は聞く。
+    /// 聞かないのは、新しい写真も iCloud の未診断も無いと分かっている再診断だけ
+    func shouldAskBeforeScan(notAvailableLocally: Int?, newPhotoCount: Int) -> Bool {
+        guard let notAvailableLocally else { return true }
+        return notAvailableLocally > 0 || newPhotoCount > 0
+    }
+
     func estimate(photoCount: Int) -> CloudDownloadEstimate {
         let count = max(0, photoCount)
         return CloudDownloadEstimate(

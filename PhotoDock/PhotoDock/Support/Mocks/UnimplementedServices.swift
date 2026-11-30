@@ -59,8 +59,8 @@ struct UnimplementedScanRecordRepository: ScanRecordRepository {
 }
 
 struct UnimplementedNetworkStatusService: NetworkStatusService {
-    func isOnUnmeteredNetwork() async -> Bool {
-        fatalError("UnimplementedNetworkStatusService.isOnUnmeteredNetwork() が呼ばれた（テストで上書きすること）")
+    func condition() async -> NetworkCondition {
+        fatalError("UnimplementedNetworkStatusService.condition() が呼ばれた（テストで上書きすること）")
     }
 }
 

@@ -5,8 +5,8 @@
 
 import Dependencies
 
-// いま通信してよい回線か（Wi-Fi 等・低データモードでない）。iCloud の写真をダウンロードして
-// 診断する前に1回だけ見る。preview は常に Wi-Fi 扱い（トグルをオンにしたときの表示が成立する）。
+// いまの回線の状態（Wi-Fi・モバイル回線・低データモード・未接続）。iCloud の写真を取り寄せて
+// 診断する前に見る。preview は常に Wi-Fi 扱い（取り寄せる診断を始めたときの表示が成立する）。
 private enum NetworkStatusServiceKey: DependencyKey {
     static let liveValue: any NetworkStatusService = NWPathMonitorNetworkStatusService()
     static let previewValue: any NetworkStatusService = StubNetworkStatusService()

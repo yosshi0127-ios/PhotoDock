@@ -292,16 +292,31 @@ struct ScanLibraryPhotosUseCaseTests {
         #expect(await pixels.requestedModes.allSatisfy { $0 == expected })
     }
 
-    /// 「Wi-Fi 接続時のみ」の担保。許可があってもモバイル回線では通信しない
-    @Test("許可がオンでも従量課金の回線なら端末のみ")
-    func staysLocalOnMeteredNetwork() async {
+    /// Wi-Fi はすすめるだけ。許可があればモバイル回線でも取り寄せる
+    @Test("許可がオンなら、モバイル回線でも取り寄せる")
+    func downloadsOnMeteredNetwork() async {
         let pixels = SpyPixelSourceService(outcome: .data(Data("image".utf8)))
-        let network = SpyNetworkStatusService(unmetered: false)
+        let network = SpyNetworkStatusService(condition: .metered)
+
+        _ = await scanAll(assets(3), quality: .precise, allowsDownload: true, pixels: pixels, network: network)
+
+        let expected = PixelFetchMode.downloadIfNeeded(maxPixelSize: ScanQuality.precise.maxPixelSize)
+        #expect(await pixels.requestedModes.allSatisfy { $0 == expected })
+        // 回線の判定はスキャン開始時に1回だけ
+        #expect(await network.callCount == 1)
+    }
+
+    /// 低データモードは、ユーザーが OS の設定で通信を絞っている。未接続では取り寄せようがない
+    @Test("許可がオンでも、低データモードか未接続なら端末のみ", arguments: [
+        NetworkCondition.constrained, .offline
+    ])
+    func staysLocalWhenDownloadIsNotAllowed(_ condition: NetworkCondition) async {
+        let pixels = SpyPixelSourceService(outcome: .data(Data("image".utf8)))
+        let network = SpyNetworkStatusService(condition: condition)
 
         _ = await scanAll(assets(3), allowsDownload: true, pixels: pixels, network: network)
 
         #expect(await pixels.requestedModes.allSatisfy { $0 == .localOnly })
-        // 回線の判定はスキャン開始時に1回だけ
         #expect(await network.callCount == 1)
     }
 

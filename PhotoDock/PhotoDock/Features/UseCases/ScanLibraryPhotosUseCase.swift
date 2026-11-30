@@ -27,8 +27,8 @@ struct ScanLibraryPhotosUseCase: Sendable {
     /// Vision が内部で全コアを使うので外側の並列化はほぼ効かず、増やすと画像の
     /// デコードと推論コンテキストが同時に載ってメモリで破綻する。
     ///
-    /// allowsDownload は「iCloud の写真も診断する」のユーザー設定。true でも回線が
-    /// 従量課金なら通信しない（判定はここで1回だけ）。
+    /// allowsDownload は「iCloud の写真も診断する」のユーザーの選択。true でも
+    /// 低データモードか未接続なら通信しない（判定はここで1回だけ）。
     func callAsFunction(
         assets: [AssetMetadata],
         quality: ScanQuality,
@@ -162,10 +162,11 @@ struct ScanLibraryPhotosUseCase: Sendable {
         return Dictionary(records.map { ($0.assetID, $0) }, uniquingKeysWith: { _, newer in newer })
     }
 
-    /// ダウンロードは「ユーザーが許可し、かつ通信してよい回線」のときだけ。
+    /// ダウンロードは「ユーザーが許可し、かつ通信してよい回線」のときだけ（モバイル回線は止めない）。
     /// 許可がオフなら回線を見にも行かない。途中で切れた分は取得の失敗として記録され、次回再挑戦される
     private func fetchMode(allowsDownload: Bool, quality: ScanQuality) async -> PixelFetchMode {
-        guard allowsDownload, await network.isOnUnmeteredNetwork() else { return .localOnly }
+        guard allowsDownload else { return .localOnly }
+        guard CloudDownloadPolicy().allowsDownload(on: await network.condition()) else { return .localOnly }
         return .downloadIfNeeded(maxPixelSize: quality.maxPixelSize)
     }
 

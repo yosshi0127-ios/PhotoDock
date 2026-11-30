@@ -9,7 +9,7 @@ struct NWPathMonitorNetworkStatusService: NetworkStatusService {
 
     /// いまの経路を1回だけ見て判定する。監視し続けはしない
     /// （スキャン開始時に1回判定する用途。途中で切れた分は取得の失敗として次回再挑戦される）
-    func isOnUnmeteredNetwork() async -> Bool {
+    func condition() async -> NetworkCondition {
         await withCheckedContinuation { continuation in
             let monitor = NWPathMonitor()
 
@@ -19,13 +19,18 @@ struct NWPathMonitorNetworkStatusService: NetworkStatusService {
                 monitor.pathUpdateHandler = nil
                 monitor.cancel()
 
-                // isExpensive = モバイル回線やテザリング、isConstrained = 低データモード。
-                // どちらも「ユーザーが通信量を気にしている」合図なので通信しない
-                let allowed = path.status == .satisfied && !path.isExpensive && !path.isConstrained
-                continuation.resume(returning: allowed)
+                continuation.resume(returning: Self.condition(of: path))
             }
 
             monitor.start(queue: DispatchQueue(label: "PhotoDock.NetworkStatus"))
         }
+    }
+
+    /// 低データモードを先に見る（Wi-Fi でも低データモードにできる。ユーザーが明示的に絞っている合図）。
+    /// isExpensive = モバイル回線やテザリング
+    private static func condition(of path: NWPath) -> NetworkCondition {
+        guard path.status == .satisfied else { return .offline }
+        if path.isConstrained { return .constrained }
+        return path.isExpensive ? .metered : .unmetered
     }
 }
