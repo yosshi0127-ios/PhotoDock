@@ -21,7 +21,7 @@ import Testing
 @Suite("FindingRules.version")
 struct FindingRulesVersionTests {
     /// 下の期待値を記録したときの判定ルールの版
-    private static let expectedVersion = 1
+    private static let expectedVersion = 2
 
     /// 代表的な行と、その判定（`種類/危険度`。所見なしは `-`）
     private static let expected: [(line: String, verdict: String)] = [
@@ -42,6 +42,12 @@ struct FindingRulesVersionTests {
         ("Password: ********", "credential/caution"),
         ("Password must be at least 8 characters", "credential/caution"),
         ("AB1234567", "identityDocumentNumber/caution"),
+        ("1234 5678 9018", "identityDocumentNumber/caution"),
+        ("個人番号 1234 5678 9018", "identityDocumentNumber/danger"),
+        ("1234-5678-9018", "-"),
+        ("123456789012", "-"),
+        ("第309912345660号", "identityDocumentNumber/caution"),
+        ("運転免許証 第309912345660号", "identityDocumentNumber/danger"),
         ("yamada@example.com", "email/caution"),
         ("連絡先は yamada@example.com です", "email/caution"),
         ("〒160-0023 東京都新宿区西新宿2-8-1", "address/caution"),
