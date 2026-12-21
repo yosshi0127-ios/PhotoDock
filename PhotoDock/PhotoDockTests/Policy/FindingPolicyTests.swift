@@ -325,6 +325,35 @@ struct FindingPolicyTests {
         #expect(match?.severity == .danger)
     }
 
+    /// `task-` `mask-` `risk-` `desk-` は `sk-` で終わる。URL のスラッグやファイル名に
+    /// 続けて16字以上並ぶと、条件が無ければ API キーの書式に合ってしまう
+    @Test("単語の途中にあるプレフィックスは、鍵と読まない", arguments: [
+        "https://example.com/blog/task-management-system-overview",
+        "face-mask-recommendations-2026",
+        "risk-assessment-report-final.pdf",
+        "example.com/desk-setup-ideas-for-home",
+        "taxoxb-1234567890-abcdef",
+        "weighs_abcdefghijklmnopqrstu"
+    ])
+    func credentialPrefixInsideWord(_ text: String) {
+        #expect(sut.classify(text) == nil)
+    }
+
+    /// Vision は空白を落とすことがある。記号や日本語のすぐ後ろに続く鍵は拾う
+    @Test("記号や日本語の直後にあるプレフィックスは、鍵と読む", arguments: [
+        "key=sk-proj-abcdefghijklmnopqrstuvwxyz",
+        "鍵はsk-proj-abcdefghijklmnopqrstuvwxyz",
+        "\"ghp_abcdefghijklmnopqrstuvwxyz1234\"",
+        "(xoxb-1234567890-abcdefghij)",
+        "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc"
+    ])
+    func credentialPrefixAfterSeparator(_ text: String) {
+        let match = sut.classify(text)
+
+        #expect(match?.kind == .credential)
+        #expect(match?.severity == .danger)
+    }
+
     // MARK: - 住所
 
     @Test("市区町村と番地が揃えば住所。都道府県は要求しない", arguments: [

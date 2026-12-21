@@ -11,7 +11,7 @@ struct FindingRules: Sendable {
     /// スキャン済み記録はこの版を含む「世代」を持ち、版が変わると診断し直される
     /// （`ScanRecordPolicy.generation`）。上げ忘れると、古いルールで付けた判定が記録に残り続ける。
     /// 上げ忘れは `FindingRulesVersionTests` が判定結果の変化として検出する
-    static let version = 2
+    static let version = 3
 
     /// この確度未満の読み取りは判定に使わない。
     ///
