@@ -309,15 +309,20 @@ struct FindingPolicy: Sendable {
     }
 
     /// ラベルが無くても認証情報と断定できる値の書式。
-    /// 機械が発行するトークンはプレフィックスが業界固有なので、誤検出はほぼ起きない。
+    /// 機械が発行するトークンはプレフィックスが業界固有なので、誤検出しにくい。
     /// ラベル辞書では表記揺れを網羅できないので、こちらが下支えになる。
+    ///
+    /// プレフィックスは、行頭か英数字以外の直後にあるものだけを見る。条件が無いと
+    /// `task-management-system-overview` の `sk-` のように、単語の途中を鍵と読む。
+    /// `\b` にしないのは、Vision が空白を落として `APIキーsk-...` と読んだときに
+    /// カタカナとの間が語の区切りにならず、本物の鍵を見逃すため
     private func hasCredentialValue(_ text: String) -> Bool {
-        text.contains(/sk-[A-Za-z0-9_-]{16,}/)                              // OpenAI
-            || text.contains(/gh[pousr]_[A-Za-z0-9]{16,}/)                  // GitHub
-            || text.contains(/github_pat_[A-Za-z0-9_]{20,}/)                // GitHub（新形式）
-            || text.contains(/\bAKIA[0-9A-Z]{16}\b/)                        // AWS
-            || text.contains(/xox[baprs]-[A-Za-z0-9-]{10,}/)                // Slack
-            || text.contains(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./) // JWT
+        text.contains(/(?:^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/)                              // OpenAI
+            || text.contains(/(?:^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{16,}/)                  // GitHub
+            || text.contains(/(?:^|[^A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/)                // GitHub（新形式）
+            || text.contains(/\bAKIA[0-9A-Z]{16}\b/)                                          // AWS
+            || text.contains(/(?:^|[^A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,}/)                // Slack
+            || text.contains(/(?:^|[^A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./) // JWT
             || text.contains(/-----BEGIN [A-Z ]*PRIVATE KEY-----/)          // PEM 秘密鍵
     }
 
